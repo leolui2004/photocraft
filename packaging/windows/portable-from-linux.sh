@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Build the Windows x64 portable zip on Linux, with the MSVC target through cargo-xwin.
 #
-#   sudo apt install -y clang lld llvm zip git
+#   sudo apt install -y clang-20 lld-20 llvm-20 zip git
 #   packaging/windows/portable-from-linux.sh
+#
+# The Microsoft C++ headers need Clang 19 or newer; the newest /usr/lib/llvm-* is used, or LLVM_BIN.
 #
 # Writes $DIST/photocraft-gemini-windows-x64-portable.zip (default: dist/release). The contents and
 # checks follow package.ps1; the MSI and code signing need Windows.
@@ -22,8 +24,10 @@ fi
 LLVM="$(find /usr/lib -maxdepth 1 -name 'llvm-*' 2>/dev/null | sort -V | tail -1)"
 export PATH="${LLVM_BIN:-$LLVM/bin}:$PATH"
 for tool in cargo git zip clang lld-link llvm-lib llvm-rc; do
-  command -v "$tool" >/dev/null || { echo "error: $tool not found; run: sudo apt install -y clang lld llvm zip git" >&2; exit 1; }
+  command -v "$tool" >/dev/null || { echo "error: $tool not found; run: sudo apt install -y clang-20 lld-20 llvm-20 zip git" >&2; exit 1; }
 done
+CLANG="$(clang -dumpversion)"
+((${CLANG%%.*} >= 19)) || { echo "error: Clang $CLANG is too old for the Microsoft C++ headers; run: sudo apt install -y clang-20 lld-20 llvm-20" >&2; exit 1; }
 
 TARGET=x86_64-pc-windows-msvc
 NAME=photocraft-gemini-windows-x64-portable
