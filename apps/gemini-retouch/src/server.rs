@@ -62,7 +62,7 @@ struct Finished {
 struct State {
     selection: Option<Selection>,
     result: Option<Finished>,
-    /// Bumps each time a result is stored. 0 means there is no result.
+    /// Bumps each time a result is stored. Never reset: `accepted_result` is compared with it.
     result_revision: u64,
     /// The image the page confirmed with Use this. Kept when a later generate replaces `result`.
     accepted: Option<Finished>,
@@ -104,7 +104,7 @@ impl State {
             "aspectRatio": aspect_ratio,
             "imageSize": image_size,
             "revision": self.revision,
-            "resultRevision": self.result_revision,
+            "resultRevision": if self.result.is_some() { self.result_revision } else { 0 },
             "acceptedResult": self.accepted_result,
             "accept": self.accept_seq,
             "placed": self.placed,
@@ -374,7 +374,6 @@ fn store_selection(body: &[u8], open_page: &OpenOnce) -> Outgoing {
         let mut g = state();
         g.error = None;
         g.result = None;
-        g.result_revision = 0;
         g.revision = g.revision.saturating_add(1);
         g.selection = Some(parsed);
     }
@@ -1070,6 +1069,31 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_page_has_its_controls_in_each_language() {
+        let page_src = page_html(Lang::En);
+        assert!(page_src.contains(r#"send.disabled = !keySet || info.state === "generating" || info.state === "empty""#));
+        assert!(page_src.contains("info.revision"));
+        assert!(page_src.contains("\"use\":\"Use this\""), "{page_src}");
+        assert!(page_src.contains("\"again\":\"Regenerate\""));
+        assert!(page_src.contains("/confirm"));
+        assert!(page_src.contains("resultRevision"));
+        let ja_page = page_html(Lang::Ja);
+        assert!(ja_page.contains("これを使う"), "{ja_page}");
+        assert!(ja_page.contains("再生成"));
+        assert!(ja_page.contains("ほつれ毛を消す"), "{ja_page}");
+        assert!(ja_page.contains("通行人を消す"), "{ja_page}");
+        assert!(page_src.contains("\"passerby\":\"Remove passerby\""), "{page_src}");
+        assert!(page_src.contains("\"ratio\":\"Aspect ratio\""), "{page_src}");
+        assert!(page_src.contains("\"16:9\""), "{page_src}");
+        assert!(page_src.contains("aspectRatio"), "{page_src}");
+        assert!(ja_page.contains("縦横比"), "{ja_page}");
+        assert!(page_src.contains(r#"cache: "no-store""#));
+        assert_eq!(path_lang("/ja"), Some(Lang::Ja));
+        assert_eq!(path_lang("/zh-Hant"), Some(Lang::ZhHant));
+        assert_eq!(path_lang("/status"), None);
+    }
+
+    #[test]
     fn prompt_page_sends_and_photo_craft_can_fetch_the_image() {
         let _hold = hold_state();
         {
@@ -1133,28 +1157,7 @@ mod tests {
         let status_json: Value = serde_json::from_slice(&status_body).unwrap();
         assert_eq!(status_json["state"], "ready");
         assert_eq!(status_json["revision"].as_u64(), Some(1));
-        let page_src = page_html(Lang::En);
-        assert!(page_src.contains(r#"send.disabled = !keySet || info.state === "generating" || info.state === "empty""#));
-        assert!(page_src.contains("info.revision"));
-        assert!(page_src.contains("\"use\":\"Use this\""), "{page_src}");
-        assert!(page_src.contains("\"again\":\"Regenerate\""));
-        assert!(page_src.contains("/confirm"));
-        assert!(page_src.contains("resultRevision"));
-        let ja_page = page_html(Lang::Ja);
-        assert!(ja_page.contains("これを使う"), "{ja_page}");
-        assert!(ja_page.contains("再生成"));
-        assert!(ja_page.contains("ほつれ毛を消す"), "{ja_page}");
-        assert!(ja_page.contains("通行人を消す"), "{ja_page}");
-        assert!(page_src.contains("\"passerby\":\"Remove passerby\""), "{page_src}");
-        assert!(page_src.contains("\"ratio\":\"Aspect ratio\""), "{page_src}");
-        assert!(page_src.contains("\"16:9\""), "{page_src}");
-        assert!(page_src.contains("aspectRatio"), "{page_src}");
-        assert!(ja_page.contains("縦横比"), "{ja_page}");
-        assert!(page_src.contains(r#"cache: "no-store""#));
         assert!(head.to_ascii_lowercase().contains("cache-control: no-store"));
-        assert_eq!(path_lang("/ja"), Some(Lang::Ja));
-        assert_eq!(path_lang("/zh-Hant"), Some(Lang::ZhHant));
-        assert_eq!(path_lang("/status"), None);
 
         let prompt_body = r#"{"prompt":"retouch skin"}"#;
         let posted = format!(
@@ -1478,5 +1481,65 @@ mod tests {
         let confirmed: Value = serde_json::from_slice(&resp).unwrap();
         assert_eq!(confirmed["accept"], 2);
         assert_eq!(confirmed["resultRevision"], 2);
+    }
+
+    #[test]
+    fn a_result_for_a_new_selection_can_be_confirmed() {
+        let _hold = hold_state();
+        {
+            let mut g = state();
+            g.selection = None;
+            g.result = None;
+            g.result_revision = 0;
+            g.accepted = None;
+            g.accepted_result = 0;
+            g.accept_seq = 0;
+            g.placed = 0;
+            g.generating = false;
+            g.error = None;
+            g.revision = 0;
+        }
+        let png = one_pixel();
+        let fake = Arc::new(Fake { png: png.clone(), seen: Mutex::new(None) });
+        let keys = Arc::new(crate::key::KeyStore::open(std::env::temp_dir().join("photocraft-retouch-new-selection"), Some("present".into())));
+        let server = start("127.0.0.1:0".parse().unwrap(), fake, keys, Lang::En, None).unwrap();
+        let addr = server.addr;
+        let post = |path: &str, body: &str| {
+            exchange(
+                addr,
+                &format!(
+                    "POST {path} HTTP/1.1\r\nHost: localhost\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                ),
+            )
+        };
+        let status_now = || -> Value {
+            let (status, _, body) = exchange(addr, "GET /status HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            assert_eq!(status, 200);
+            serde_json::from_slice(&body).unwrap()
+        };
+        let b64 = base64::engine::general_purpose::STANDARD.encode(&png);
+
+        for (round, x) in [(1, 8), (2, 20)] {
+            let selection = json!({"png": b64, "x": x, "y": 9, "width": 1, "height": 1}).to_string();
+            assert_eq!(post("/selection", &selection).0, 200);
+            let waiting = status_now();
+            assert_eq!(waiting["state"], "waiting");
+            assert_eq!(waiting["resultRevision"], 0, "the previous result is not shown for the new selection");
+
+            assert_eq!(post("/generate", r#"{"prompt":"remove stray hair"}"#).0, 200);
+            let ready = status_now();
+            assert_eq!(ready["state"], "ready");
+            assert_ne!(ready["resultRevision"], ready["acceptedResult"], "round {round}: Use this must be enabled");
+
+            let (status, head, resp) = post("/confirm", "{}");
+            assert_eq!(status, 200, "{head}");
+            let confirmed: Value = serde_json::from_slice(&resp).unwrap();
+            assert_eq!(confirmed["accept"], round);
+            let (status, head, _) = exchange(addr, "GET /accepted HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n");
+            assert_eq!(status, 200);
+            assert!(head.to_ascii_lowercase().contains(&format!("x-origin-x: {x}\r\n")), "{head}");
+            assert_eq!(post("/placed", "{}").0, 200);
+        }
     }
 }

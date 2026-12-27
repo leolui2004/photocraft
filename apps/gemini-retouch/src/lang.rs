@@ -504,6 +504,10 @@ mod tests {
         assert_eq!(Lang::from_code("ja"), Some(Lang::Ja));
         assert_eq!(Lang::from_code("zh-hant"), Some(Lang::ZhHant));
         assert_eq!(Lang::Ja.page_code(), "ja");
+    }
+
+    #[test]
+    fn page_words_differ_by_language() {
         assert!(Lang::Ja.page().empty.contains("選択範囲"));
         assert!(Lang::Ja.page().received.contains("{w}"));
         assert!(Lang::Ja.page().received.contains("{ratio}"));
