@@ -118,8 +118,8 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = listener.local_addr().unwrap().port();
         std::thread::spawn(move || {
-            for _ in 0..4 {
-                let Ok((mut sock, _)) = listener.accept() else { break };
+            for sock in listener.incoming() {
+                let Ok(mut sock) = sock else { break };
                 let _ = sock.set_read_timeout(Some(Duration::from_secs(2)));
                 let mut buf = Vec::new();
                 let mut tmp = [0u8; 4096];
