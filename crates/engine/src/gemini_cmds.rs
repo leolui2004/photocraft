@@ -15,7 +15,7 @@ use photocraft_raster::{Surface, from_rgba};
 use serde_json::{Value, json};
 
 use crate::commands::CommandSpec;
-use crate::{EngineError, Result, Session};
+use crate::{CoreSession as Session, EngineError, Result};
 
 const SEND: &str = "edit.generativeRetouch";
 const PLACE: &str = "edit.generativeRetouch.place";
@@ -340,7 +340,7 @@ fn place_layer(doc: &mut Document, active: &mut Option<LayerId>, png: &[u8], x: 
     if sw == 0 || sh == 0 || sw > MAX_OUTPUT_SIDE || sh > MAX_OUTPUT_SIDE {
         return Err(EngineError::Other(format!("the retouch image is {sw}×{sh}, which this command will not place")));
     }
-    let flat = img.to_rgba_f32();
+    let flat = img.to_rgba_f32(&photocraft_codecs::Limits::default()).map_err(|e| EngineError::Other(format!("the retouch image could not be read: {e}")))?;
     let src_n = (sw as usize).checked_mul(sh as usize).ok_or_else(|| EngineError::Other("the retouch image is too large".into()))?;
     if flat.len() != src_n.saturating_mul(4) {
         return Err(EngineError::Other("the retouch image could not be read".into()));
@@ -723,6 +723,9 @@ mod http {
     }
 }
 
+/// This module's command table, installed with the engine crates' (`install.rs`).
+pub(crate) const TABLES: &[photocraft_engine_core::registry::Table] = &[("gemini_cmds", specs)];
+
 pub fn specs() -> Vec<CommandSpec> {
     // Place is listed first so the menu inserts Retouch directly under Content-Aware Fill
     // and Place just after it (see `PLACE_AFTER` in the UI).
@@ -761,6 +764,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::Session;
 
     fn solid_png(w: u32, h: u32, rgb: [u8; 3]) -> Vec<u8> {
         let mut data = Vec::with_capacity((w * h * 4) as usize);

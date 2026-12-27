@@ -4,8 +4,8 @@
 //! places the confirmed image once. Regenerate on the page does not place anything. Confirms that
 //! already happened before this watch started are left alone.
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
 use serde_json::json;
@@ -59,13 +59,8 @@ pub fn arm(app: &mut PhotocraftApp, page: &str) {
         if app.retouch_watch.as_ref().is_some_and(|w| w.origin == origin) {
             return;
         }
-        if let Some(ctx) = app.frame_ctx.clone() {
-            app.retouch_arm = None;
-            let seen = photocraft_engine::gemini_cmds::retouch_accept_seq(&origin).unwrap_or(UNKNOWN);
-            app.retouch_watch = Some(Watch::spawn(origin, seen, ctx));
-        } else {
-            app.retouch_arm = Some(origin);
-        }
+        let seen = photocraft_engine::gemini_cmds::retouch_accept_seq(&origin).unwrap_or(UNKNOWN);
+        app.retouch_watch = Some(Watch::spawn(origin, seen, app.ctx().clone()));
     }
 }
 
@@ -80,10 +75,6 @@ pub fn tick(app: &mut PhotocraftApp, ctx: &egui::Context) {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn tick_native(app: &mut PhotocraftApp, ctx: &egui::Context) {
-    if let Some(origin) = app.retouch_arm.take() {
-        let seen = photocraft_engine::gemini_cmds::retouch_accept_seq(&origin).unwrap_or(UNKNOWN);
-        app.retouch_watch = Some(Watch::spawn(origin, seen, ctx.clone()));
-    }
     let Some(latest) = app.retouch_watch.as_ref().map(|w| w.latest.load(Ordering::Relaxed)) else {
         return;
     };
@@ -186,8 +177,8 @@ mod tests {
 mod place_tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
-    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::time::{Duration, Instant};
 
     use super::*;
@@ -244,10 +235,7 @@ mod place_tests {
                 } else {
                     ""
                 };
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n",
-                    body.len()
-                );
+                let resp = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nConnection: close\r\n{extra}\r\n", body.len());
                 let _ = sock.write_all(resp.as_bytes());
                 let _ = sock.write_all(&body);
             }

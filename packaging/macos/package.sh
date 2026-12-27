@@ -108,7 +108,7 @@ staple() {
     if xcrun stapler staple "$file" && xcrun stapler validate "$file"; then
       return
     fi
-    if [ "$attempt" = 5 ]; then
+    if [[ "$attempt" = 5 ]]; then
       echo "error: stapling $(basename "$file") failed after $attempt attempts" >&2
       exit 1
     fi
@@ -122,8 +122,14 @@ echo "==> assembling $APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 # Executable and icon carry the display name (CFBundleExecutable / CFBundleIconFile).
 cp "$WORK/bin/photocraft" "$APP/Contents/MacOS/PhotoCraft"
+# The CLI too, beside the app: Preferences › AI Integrations points MCP clients at it
+# (`photocraft-cli mcp`), and it starts the app when an agent needs it.
+cp "$WORK/bin/photocraft-cli" "$APP/Contents/MacOS/photocraft-cli"
 cp "$WORK/bin/photocraft-gemini-retouch" "$APP/Contents/MacOS/photocraft-gemini-retouch"
 cp "$ROOT/assets/app-icon/photocraft.icns" "$APP/Contents/Resources/PhotoCraft.icns"
+# The licences, and the notices for the bundled font fallback, included before the bundle is signed.
+cp "$ROOT/LICENSE-MIT" "$ROOT/LICENSE-APACHE" "$ROOT/NOTICE" "$ROOT/ATTRIBUTION.md" \
+  "$APP/Contents/Resources/"
 # Licences of the embedded craft-fonts fonts (only when built with CRAFT_FONTS_DIR).
 if [[ -n "${CRAFT_FONTS_DIR:-}" ]]; then
   mkdir -p "$APP/Contents/Resources/Licenses"
@@ -136,8 +142,9 @@ plutil -lint "$APP/Contents/Info.plist"
 printf 'APPL????' >"$APP/Contents/PkgInfo"
 
 # Sign inside-out: nested code first, then the bundle itself (no --deep on the final signature).
-sign --options runtime --identifier ai.storyteller.photocraft-gemini-retouch \
-  --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/photocraft-gemini-retouch"
+# The bundled CLI is nested executable code; sign it before sealing the app bundle.
+sign --options runtime --identifier ai.storyteller.photocraft-cli "$APP/Contents/MacOS/photocraft-cli"
+sign --options runtime --identifier ai.storyteller.photocraft-gemini-retouch "$APP/Contents/MacOS/photocraft-gemini-retouch"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP/Contents/MacOS/PhotoCraft"
 sign --options runtime --entitlements "$HERE/entitlements.plist" "$APP"
 codesign --verify --strict --deep --verbose=2 "$APP"

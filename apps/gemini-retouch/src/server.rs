@@ -1069,6 +1069,31 @@ mod tests {
     }
 
     #[test]
+    fn the_prompt_page_has_its_controls_in_each_language() {
+        let page_src = page_html(Lang::En);
+        assert!(page_src.contains(r#"send.disabled = !keySet || info.state === "generating" || info.state === "empty""#));
+        assert!(page_src.contains("info.revision"));
+        assert!(page_src.contains("\"use\":\"Use this\""), "{page_src}");
+        assert!(page_src.contains("\"again\":\"Regenerate\""));
+        assert!(page_src.contains("/confirm"));
+        assert!(page_src.contains("resultRevision"));
+        let ja_page = page_html(Lang::Ja);
+        assert!(ja_page.contains("これを使う"), "{ja_page}");
+        assert!(ja_page.contains("再生成"));
+        assert!(ja_page.contains("ほつれ毛を消す"), "{ja_page}");
+        assert!(ja_page.contains("通行人を消す"), "{ja_page}");
+        assert!(page_src.contains("\"passerby\":\"Remove passerby\""), "{page_src}");
+        assert!(page_src.contains("\"ratio\":\"Aspect ratio\""), "{page_src}");
+        assert!(page_src.contains("\"16:9\""), "{page_src}");
+        assert!(page_src.contains("aspectRatio"), "{page_src}");
+        assert!(ja_page.contains("縦横比"), "{ja_page}");
+        assert!(page_src.contains(r#"cache: "no-store""#));
+        assert_eq!(path_lang("/ja"), Some(Lang::Ja));
+        assert_eq!(path_lang("/zh-Hant"), Some(Lang::ZhHant));
+        assert_eq!(path_lang("/status"), None);
+    }
+
+    #[test]
     fn prompt_page_sends_and_photo_craft_can_fetch_the_image() {
         let _hold = hold_state();
         {
@@ -1132,28 +1157,7 @@ mod tests {
         let status_json: Value = serde_json::from_slice(&status_body).unwrap();
         assert_eq!(status_json["state"], "ready");
         assert_eq!(status_json["revision"].as_u64(), Some(1));
-        let page_src = page_html(Lang::En);
-        assert!(page_src.contains(r#"send.disabled = !keySet || info.state === "generating" || info.state === "empty""#));
-        assert!(page_src.contains("info.revision"));
-        assert!(page_src.contains("\"use\":\"Use this\""), "{page_src}");
-        assert!(page_src.contains("\"again\":\"Regenerate\""));
-        assert!(page_src.contains("/confirm"));
-        assert!(page_src.contains("resultRevision"));
-        let ja_page = page_html(Lang::Ja);
-        assert!(ja_page.contains("これを使う"), "{ja_page}");
-        assert!(ja_page.contains("再生成"));
-        assert!(ja_page.contains("ほつれ毛を消す"), "{ja_page}");
-        assert!(ja_page.contains("通行人を消す"), "{ja_page}");
-        assert!(page_src.contains("\"passerby\":\"Remove passerby\""), "{page_src}");
-        assert!(page_src.contains("\"ratio\":\"Aspect ratio\""), "{page_src}");
-        assert!(page_src.contains("\"16:9\""), "{page_src}");
-        assert!(page_src.contains("aspectRatio"), "{page_src}");
-        assert!(ja_page.contains("縦横比"), "{ja_page}");
-        assert!(page_src.contains(r#"cache: "no-store""#));
         assert!(head.to_ascii_lowercase().contains("cache-control: no-store"));
-        assert_eq!(path_lang("/ja"), Some(Lang::Ja));
-        assert_eq!(path_lang("/zh-Hant"), Some(Lang::ZhHant));
-        assert_eq!(path_lang("/status"), None);
 
         let prompt_body = r#"{"prompt":"retouch skin"}"#;
         let posted = format!(
